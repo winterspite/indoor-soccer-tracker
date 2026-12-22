@@ -1,0 +1,11 @@
+# Copy this file to wrangler.toml (gitignored) and paste your own D1 database_id
+# from `npx wrangler d1 create indoor-soccer-db`.
+name = "indoor-soccer-tracker"
+compatibility_date = "2026-12-21"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "indoor-soccer-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"

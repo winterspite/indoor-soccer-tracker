@@ -1,0 +1,18 @@
+{
+  "name": "SubLine — Indoor Soccer Sub Tracker",
+  "short_name": "SubLine",
+  "description": "Mobile-first sideline substitution and playing-time fairness tracker for indoor soccer coaches.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1216",
+  "theme_color": "#0b1216",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
