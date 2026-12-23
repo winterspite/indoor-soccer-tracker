@@ -622,8 +622,8 @@ export default function App() {
             className={`nav-item ${activeTab === 'history' ? 'active' : ''}`}
             onClick={() => setActiveTab('history')}
           >
-            <History size={20} />
-            <span>History</span>
+            <History size={20} aria-hidden="true" />
+            <span>Stats</span>
           </button>
         </nav>
       )}

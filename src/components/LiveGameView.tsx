@@ -27,12 +27,16 @@ import {
   formatMmSs,
   formatSignedDelta,
   getLivePlayerStats,
+  getPlayerMatchStats,
   getPositionBalance,
   getRemainingHalfMs,
   getTeamAverageEffectiveMs,
   movePlayerStatus,
   nudgeRemainingClock,
+  recordAssist,
   recordGoal,
+  removeLastPlayerAssist,
+  removeLastPlayerGoal,
   setExactRemainingSeconds,
   sortBenchPlayers,
   sortOnFieldPlayers,
@@ -126,6 +130,7 @@ export function LiveGameView({
     () => getPositionBalance(game, rosterMap, activeOutIds, activeInIds),
     [game, rosterMap, activeOutIds, activeInIds],
   );
+  const { goalsByPlayer, assistsByPlayer } = useMemo(() => getPlayerMatchStats(game), [game]);
 
   const gkState = useMemo(
     () => Object.values(game.players).find((ps) => ps.status === 'gk') ?? null,
@@ -275,6 +280,34 @@ export function LiveGameView({
     setNow(t);
     vibratePattern(20);
     onUpdateGame(applyUndo(game, t));
+  };
+
+  const handleQuickGoal = (playerId: string) => {
+    const t = Date.now();
+    setNow(t);
+    vibratePattern(25);
+    onUpdateGame(recordGoal(game, 'us', playerId, rosterMap, t));
+  };
+
+  const handleQuickAssist = (playerId: string) => {
+    const t = Date.now();
+    setNow(t);
+    vibratePattern(20);
+    onUpdateGame(recordAssist(game, playerId, rosterMap, t));
+  };
+
+  const handleRemoveGoal = (playerId: string) => {
+    const t = Date.now();
+    setNow(t);
+    vibratePattern(15);
+    onUpdateGame(removeLastPlayerGoal(game, playerId, rosterMap, t));
+  };
+
+  const handleRemoveAssist = (playerId: string) => {
+    const t = Date.now();
+    setNow(t);
+    vibratePattern(15);
+    onUpdateGame(removeLastPlayerAssist(game, playerId, rosterMap, t));
   };
 
   const handleSyncExactClock = (e: React.FormEvent) => {
@@ -568,35 +601,65 @@ export function LiveGameView({
 
       {/* PINNED GOALKEEPER SLOT */}
       <div className="gk-bar">
-        <div className="row-gap" style={{ minWidth: 0 }}>
-          <div className="jersey-pill gk">
-            {gkState ? rosterMap[gkState.playerId]?.number || 'GK' : 'GK'}
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div className="row-gap" style={{ gap: 6 }}>
-              <span className="pos-badge GK">GK</span>
-              <span className="player-name" style={{ fontSize: 15 }}>
-                {gkState ? rosterMap[gkState.playerId]?.name : 'No Keeper Assigned'}
-              </span>
+        <div className="gk-bar-main">
+          <div className="row-gap" style={{ minWidth: 0 }}>
+            <div className="jersey-pill gk">
+              {gkState ? rosterMap[gkState.playerId]?.number || 'GK' : 'GK'}
             </div>
-            {gkLive && (
-              <div className="player-subline mono" style={{ fontSize: 12 }}>
-                <span>GK {formatMmSs(gkLive.gkMs)}</span>
-                <span aria-hidden="true">·</span>
-                <span>Field {formatMmSs(gkLive.fieldMs)}</span>
+            <div style={{ minWidth: 0 }}>
+              <div className="row-gap" style={{ gap: 6 }}>
+                <span className="pos-badge GK">GK</span>
+                <span className="player-name" style={{ fontSize: 15 }}>
+                  {gkState ? rosterMap[gkState.playerId]?.name : 'No Keeper Assigned'}
+                </span>
               </div>
-            )}
+              {gkLive && (
+                <div className="player-subline mono" style={{ fontSize: 12 }}>
+                  <span>GK {formatMmSs(gkLive.gkMs)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Field {formatMmSs(gkLive.fieldMs)}</span>
+                </div>
+              )}
+            </div>
           </div>
+          <button
+            id="btn-swap-gk"
+            type="button"
+            className="btn btn-sm btn-keeper"
+            onClick={() => setShowGkSheet(true)}
+          >
+            <Shield size={14} aria-hidden="true" />
+            Swap GK
+          </button>
         </div>
-        <button
-          id="btn-swap-gk"
-          type="button"
-          className="btn btn-sm btn-keeper"
-          onClick={() => setShowGkSheet(true)}
-        >
-          <Shield size={14} aria-hidden="true" />
-          Swap GK
-        </button>
+
+        {gkState && rosterMap[gkState.playerId] && (() => {
+          const gkPlayer = rosterMap[gkState.playerId];
+          const gkGoals = goalsByPlayer[gkState.playerId] ?? 0;
+          const gkAssists = assistsByPlayer[gkState.playerId] ?? 0;
+          return (
+            <div className="player-stat-bar">
+              <button
+                type="button"
+                className={`stat-pill-btn goal ${gkGoals > 0 ? 'has-val' : ''}`}
+                aria-label={`Add goal for ${gkPlayer.name} (game total ${gkGoals})`}
+                onClick={() => handleQuickGoal(gkState.playerId)}
+              >
+                <span>+1 Goal</span>
+                {gkGoals > 0 && <span className="stat-pill-count mono">{gkGoals}</span>}
+              </button>
+              <button
+                type="button"
+                className={`stat-pill-btn assist ${gkAssists > 0 ? 'has-val' : ''}`}
+                aria-label={`Add assist for ${gkPlayer.name} (game total ${gkAssists})`}
+                onClick={() => handleQuickAssist(gkState.playerId)}
+              >
+                <span>+1 Assist</span>
+                {gkAssists > 0 && <span className="stat-pill-count mono">{gkAssists}</span>}
+              </button>
+            </div>
+          );
+        })()}
       </div>
 
       {/* ZONE 1: ON FIELD (SORTED MOST DUE TO SUB OFF) */}
@@ -641,6 +704,8 @@ export function LiveGameView({
                 : '';
           const deltaMs = stat.effectivePlayMs - teamAvgMs;
           const showDelta = Math.abs(deltaMs) >= 15_000;
+          const playerGoals = goalsByPlayer[stat.playerId] ?? 0;
+          const playerAssists = assistsByPlayer[stat.playerId] ?? 0;
 
           return (
             <div
@@ -649,58 +714,83 @@ export function LiveGameView({
                 isMarkedOut ? 'staged-out' : ''
               }`}
             >
-              <button
-                type="button"
-                className="player-tap-area"
-                aria-pressed={isMarkedOut}
-                onClick={() => handleFieldPlayerTap(stat.playerId)}
-              >
-                <div className="jersey-pill field">{player.number || '–'}</div>
-                <div className="player-info">
-                  <div className="player-name-row">
-                    <span className="player-name">{player.name}</span>
-                    <span className={`pos-badge ${player.position}`}>{player.position}</span>
-                    {isMarkedOut && <span className="tag-pill tag-staged-out">OFF</span>}
+              <div className="player-card-main">
+                <button
+                  type="button"
+                  className="player-tap-area"
+                  aria-pressed={isMarkedOut}
+                  onClick={() => handleFieldPlayerTap(stat.playerId)}
+                >
+                  <div className="jersey-pill field">{player.number || '–'}</div>
+                  <div className="player-info">
+                    <div className="player-name-row">
+                      <span className="player-name">{player.name}</span>
+                      <span className={`pos-badge ${player.position}`}>{player.position}</span>
+                      {isMarkedOut && <span className="tag-pill tag-staged-out">OFF</span>}
+                    </div>
+                    <div className="player-subline mono">
+                      <span className="nowrap">Bench {formatMmSs(stat.benchMs)}</span>
+                      {stat.gkMs > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="nowrap" style={{ color: 'var(--keeper-bright)' }}>
+                            GK {formatMmSs(stat.gkMs)}
+                          </span>
+                        </>
+                      )}
+                      {showDelta && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className={`nowrap ${deltaMs > 0 ? 'delta-pos' : 'delta-neg'}`}>
+                            {formatSignedDelta(deltaMs)} avg
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
-                  <div className="player-subline mono">
-                    <span className="nowrap">Bench {formatMmSs(stat.benchMs)}</span>
-                    {stat.gkMs > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="nowrap" style={{ color: 'var(--keeper-bright)' }}>
-                          GK {formatMmSs(stat.gkMs)}
-                        </span>
-                      </>
-                    )}
-                    {showDelta && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className={`nowrap ${deltaMs > 0 ? 'delta-pos' : 'delta-neg'}`}>
-                          {formatSignedDelta(deltaMs)} avg
-                        </span>
-                      </>
-                    )}
+                  <div className="player-metrics">
+                    <div className="metric-primary-row">
+                      <span className="metric-label">Field</span>
+                      <span className="metric-primary">{formatMmSs(stat.fieldMs)}</span>
+                    </div>
+                    <span className={`metric-shift ${shiftState}`}>
+                      Shift {formatMmSs(stat.currentStintMs)}
+                    </span>
                   </div>
-                </div>
-                <div className="player-metrics">
-                  <div className="metric-primary-row">
-                    <span className="metric-label">Field</span>
-                    <span className="metric-primary">{formatMmSs(stat.fieldMs)}</span>
-                  </div>
-                  <span className={`metric-shift ${shiftState}`}>
-                    Shift {formatMmSs(stat.currentStintMs)}
-                  </span>
-                </div>
-              </button>
+                </button>
 
-              <button
-                type="button"
-                className="card-menu-btn"
-                aria-label={`More actions for ${player.name}`}
-                onClick={() => setMenuPlayerId(stat.playerId)}
-              >
-                <MoreVertical size={16} aria-hidden="true" />
-              </button>
+                <button
+                  type="button"
+                  className="card-menu-btn"
+                  aria-label={`More actions for ${player.name}`}
+                  onClick={() => setMenuPlayerId(stat.playerId)}
+                >
+                  <MoreVertical size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="player-stat-bar">
+                <button
+                  type="button"
+                  className={`stat-pill-btn goal ${playerGoals > 0 ? 'has-val' : ''}`}
+                  aria-label={`Add goal for ${player.name} (game total ${playerGoals})`}
+                  onClick={() => handleQuickGoal(stat.playerId)}
+                >
+                  <span>+1 Goal</span>
+                  {playerGoals > 0 && <span className="stat-pill-count mono">{playerGoals}</span>}
+                </button>
+                <button
+                  type="button"
+                  className={`stat-pill-btn assist ${playerAssists > 0 ? 'has-val' : ''}`}
+                  aria-label={`Add assist for ${player.name} (game total ${playerAssists})`}
+                  onClick={() => handleQuickAssist(stat.playerId)}
+                >
+                  <span>+1 Assist</span>
+                  {playerAssists > 0 && (
+                    <span className="stat-pill-count mono">{playerAssists}</span>
+                  )}
+                </button>
+              </div>
             </div>
           );
         })}
@@ -722,6 +812,8 @@ export function LiveGameView({
           const isNextUp = idx < 2 && !isMarkedIn;
           const deltaMs = stat.effectivePlayMs - teamAvgMs;
           const showDelta = Math.abs(deltaMs) >= 15_000;
+          const playerGoals = goalsByPlayer[stat.playerId] ?? 0;
+          const playerAssists = assistsByPlayer[stat.playerId] ?? 0;
 
           return (
             <div
@@ -741,6 +833,12 @@ export function LiveGameView({
                   <div className="player-name-row">
                     <span className="player-name">{player.name}</span>
                     <span className={`pos-badge ${player.position}`}>{player.position}</span>
+                    {playerGoals > 0 && (
+                      <span className="stat-mini-badge goal mono">{playerGoals}G</span>
+                    )}
+                    {playerAssists > 0 && (
+                      <span className="stat-mini-badge assist mono">{playerAssists}A</span>
+                    )}
                     {isMarkedIn ? (
                       <span className="tag-pill tag-staged-in">IN</span>
                     ) : isNextUp ? (
@@ -986,6 +1084,65 @@ export function LiveGameView({
                 <X size={18} />
               </button>
             </div>
+
+            {(() => {
+              const gCount = goalsByPlayer[menuPlayer.id] ?? 0;
+              const aCount = assistsByPlayer[menuPlayer.id] ?? 0;
+              return (
+                <div className="sheet-stat-grid">
+                  <div className="sheet-stat-box">
+                    <span className="field-label">Goals</span>
+                    <div className="row-gap" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost mono"
+                        aria-label={`Remove goal from ${menuPlayer.name}`}
+                        disabled={gCount === 0}
+                        onClick={() => handleRemoveGoal(menuPlayer.id)}
+                      >
+                        −1
+                      </button>
+                      <span className="mono" style={{ minWidth: 22, textAlign: 'center', fontWeight: 700, fontSize: 16 }}>
+                        {gCount}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary mono"
+                        aria-label={`Add goal for ${menuPlayer.name}`}
+                        onClick={() => handleQuickGoal(menuPlayer.id)}
+                      >
+                        +1
+                      </button>
+                    </div>
+                  </div>
+                  <div className="sheet-stat-box">
+                    <span className="field-label">Assists</span>
+                    <div className="row-gap" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost mono"
+                        aria-label={`Remove assist from ${menuPlayer.name}`}
+                        disabled={aCount === 0}
+                        onClick={() => handleRemoveAssist(menuPlayer.id)}
+                      >
+                        −1
+                      </button>
+                      <span className="mono" style={{ minWidth: 22, textAlign: 'center', fontWeight: 700, fontSize: 16 }}>
+                        {aCount}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-keeper mono"
+                        aria-label={`Add assist for ${menuPlayer.name}`}
+                        onClick={() => handleQuickAssist(menuPlayer.id)}
+                      >
+                        +1
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {menuPlayerState.status === 'on_field' ? (

@@ -778,6 +778,12 @@ button:disabled {
   background: linear-gradient(180deg, rgba(14, 165, 233, 0.14) 0%, rgba(14, 165, 233, 0.06) 100%);
   border: 1px solid rgba(14, 165, 233, 0.32);
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gk-bar-main {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -836,7 +842,16 @@ button:disabled {
 }
 
 .player-card.on-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
   border-left: 3px solid var(--emerald);
+}
+
+.player-card-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .player-card.on-field.shift-warn {
@@ -1226,6 +1241,29 @@ button:disabled {
 }
 
 /* Tables for Halftime & History */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  border-radius: var(--radius-sm);
+}
+
+.table-scroll:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+}
+
 .stats-table {
   width: 100%;
   border-collapse: collapse;
@@ -1242,9 +1280,69 @@ button:disabled {
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.stats-table td {
+.stats-table th:has(> .sort-header-btn) {
+  padding: 0;
+}
+
+.sort-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  transition: color 0.14s ease;
+}
+
+.sort-header-btn.num {
+  justify-content: flex-end;
+}
+
+.sort-header-btn:hover,
+.stats-table th[aria-sort] .sort-header-btn {
+  color: var(--text-primary);
+}
+
+.sort-header-btn:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.sort-indicator::after {
+  content: '';
+  display: inline-block;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.stats-table th[aria-sort='ascending'] .sort-indicator::after {
+  content: '▲';
+  color: var(--emerald-bright);
+}
+
+.stats-table th[aria-sort='descending'] .sort-indicator::after {
+  content: '▼';
+  color: var(--emerald-bright);
+}
+
+.stats-table td,
+.stats-table th.row-head {
   padding: 8px 6px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.stats-table th.row-head {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
 }
 
 .stats-table th.num,
@@ -1252,6 +1350,154 @@ button:disabled {
   text-align: right;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.season-stats-table th,
+.season-stats-table td {
+  padding-inline: 5px;
+}
+
+/* Inline +1 Goal / +1 Assist Sideline Strip */
+.player-stat-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.stat-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.stat-pill-btn:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+}
+
+.stat-pill-btn.goal:hover,
+.stat-pill-btn.goal.has-val {
+  background: var(--emerald-soft);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--emerald-bright);
+}
+
+.stat-pill-btn.assist:hover,
+.stat-pill-btn.assist.has-val {
+  background: var(--keeper-soft);
+  border-color: rgba(14, 165, 233, 0.45);
+  color: var(--keeper-bright);
+}
+
+.stat-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+
+.stat-pill-btn.goal.has-val .stat-pill-count {
+  background: var(--emerald);
+  color: #042117;
+}
+
+.stat-pill-btn.assist.has-val .stat-pill-count {
+  background: var(--keeper);
+  color: #041e2e;
+}
+
+.stat-mini-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.stat-mini-badge.goal {
+  background: var(--emerald-soft);
+  color: var(--emerald-bright);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.stat-mini-badge.assist {
+  background: var(--keeper-soft);
+  color: var(--keeper-bright);
+  border: 1px solid rgba(14, 165, 233, 0.35);
+}
+
+/* Player Sheet Goal / Assist Steppers */
+.sheet-stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sheet-stat-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Season Stats Summary Tiles */
+.season-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.overview-tile {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+}
+
+.overview-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.overview-value {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text-primary);
 }
 
 .empty-state {

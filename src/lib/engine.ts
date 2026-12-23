@@ -177,6 +177,7 @@ export function createActiveGame(params: {
     scoreUs: 0,
     scoreThem: 0,
     goals: [],
+    assists: [],
     players,
     presentPlayerIds: [...presentPlayerIds],
     stagedSwaps: [],
@@ -196,6 +197,7 @@ function makeUndoSnapshot(game: ActiveGame, label: string, now: number): UndoSna
     label,
     players: playersCopy,
     goals: [...game.goals],
+    assists: [...(game.assists ?? [])],
     scoreUs: game.scoreUs,
     scoreThem: game.scoreThem,
     createdAt: now,
@@ -607,6 +609,103 @@ export function recordGoal(
   };
 }
 
+export function recordAssist(
+  game: ActiveGame,
+  playerId: string,
+  rosterMap: Record<string, Player>,
+  now: number,
+): ActiveGame {
+  const name = rosterMap[playerId]?.name ?? 'Player';
+  const undo = makeUndoSnapshot(game, `Assist (${name})`, now);
+  const assist = {
+    id: makeId('ast'),
+    playerId,
+    half: (game.phase === 'second_half' ? 2 : 1) as 1 | 2,
+    gameMs: getTotalGameMs(game, now),
+    timestamp: now,
+  };
+  return {
+    ...game,
+    assists: [...(game.assists ?? []), assist],
+    lastUndo: undo,
+    updatedAt: now,
+  };
+}
+
+export function removeLastPlayerGoal(
+  game: ActiveGame,
+  playerId: string,
+  rosterMap: Record<string, Player>,
+  now: number,
+): ActiveGame {
+  let targetIdx = -1;
+  for (let i = game.goals.length - 1; i >= 0; i--) {
+    if (game.goals[i].team === 'us' && game.goals[i].scorerId === playerId) {
+      targetIdx = i;
+      break;
+    }
+  }
+  if (targetIdx === -1) return game;
+
+  const name = rosterMap[playerId]?.name ?? 'Player';
+  const undo = makeUndoSnapshot(game, `Removed goal (${name})`, now);
+  const nextGoals = game.goals.filter((_, idx) => idx !== targetIdx);
+  return {
+    ...game,
+    scoreUs: Math.max(0, game.scoreUs - 1),
+    goals: nextGoals,
+    lastUndo: undo,
+    updatedAt: now,
+  };
+}
+
+export function removeLastPlayerAssist(
+  game: ActiveGame,
+  playerId: string,
+  rosterMap: Record<string, Player>,
+  now: number,
+): ActiveGame {
+  const assists = game.assists ?? [];
+  let targetIdx = -1;
+  for (let i = assists.length - 1; i >= 0; i--) {
+    if (assists[i].playerId === playerId) {
+      targetIdx = i;
+      break;
+    }
+  }
+  if (targetIdx === -1) return game;
+
+  const name = rosterMap[playerId]?.name ?? 'Player';
+  const undo = makeUndoSnapshot(game, `Removed assist (${name})`, now);
+  const nextAssists = assists.filter((_, idx) => idx !== targetIdx);
+  return {
+    ...game,
+    assists: nextAssists,
+    lastUndo: undo,
+    updatedAt: now,
+  };
+}
+
+/** Tally per-player goals and assists for a match (DRY helper shared by live UI and finalize). */
+export function getPlayerMatchStats(game: Pick<ActiveGame, 'goals' | 'assists'>): {
+  goalsByPlayer: Record<string, number>;
+  assistsByPlayer: Record<string, number>;
+} {
+  const goalsByPlayer: Record<string, number> = {};
+  for (const g of game.goals) {
+    if (g.team === 'us' && g.scorerId) {
+      goalsByPlayer[g.scorerId] = (goalsByPlayer[g.scorerId] ?? 0) + 1;
+    }
+  }
+  const assistsByPlayer: Record<string, number> = {};
+  for (const a of game.assists ?? []) {
+    if (a.playerId) {
+      assistsByPlayer[a.playerId] = (assistsByPlayer[a.playerId] ?? 0) + 1;
+    }
+  }
+  return { goalsByPlayer, assistsByPlayer };
+}
+
 export function applyUndo(game: ActiveGame, now: number): ActiveGame {
   if (!game.lastUndo) return game;
   const committed = commitPlayerClocks(game, now);
@@ -624,6 +723,7 @@ export function applyUndo(game: ActiveGame, now: number): ActiveGame {
     ...committed,
     players: restoredPlayers,
     goals: [...game.lastUndo.goals],
+    assists: [...(game.lastUndo.assists ?? game.assists ?? [])],
     scoreUs: game.lastUndo.scoreUs,
     scoreThem: game.lastUndo.scoreThem,
     stagedSwaps: [],
@@ -782,12 +882,7 @@ export function finalizeGame(
   const totalGameMs = getTotalGameMs(committed, now);
   const presentSet = new Set(committed.presentPlayerIds);
 
-  const goalCounts: Record<string, number> = {};
-  for (const g of committed.goals) {
-    if (g.team === 'us' && g.scorerId) {
-      goalCounts[g.scorerId] = (goalCounts[g.scorerId] ?? 0) + 1;
-    }
-  }
+  const { goalsByPlayer, assistsByPlayer } = getPlayerMatchStats(committed);
 
   const playerSummaries: CompletedPlayerSummary[] = Object.values(committed.players)
     .filter((ps) => presentSet.has(ps.playerId) || ps.fieldMs > 0 || ps.gkMs > 0)
@@ -802,7 +897,8 @@ export function finalizeGame(
         gkMs: ps.gkMs,
         benchMs: ps.benchMs,
         penaltyMs: ps.penaltyMs,
-        goals: goalCounts[ps.playerId] ?? 0,
+        goals: goalsByPlayer[ps.playerId] ?? 0,
+        assists: assistsByPlayer[ps.playerId] ?? 0,
         attended: presentSet.has(ps.playerId),
       };
     })
@@ -817,6 +913,7 @@ export function finalizeGame(
     scoreThem: committed.scoreThem,
     totalGameMs,
     goals: [...committed.goals],
+    assists: [...(committed.assists ?? [])],
     playerSummaries,
     updatedAt: now,
   };
@@ -832,7 +929,48 @@ export interface SeasonPlayerStats {
   totalGkMs: number;
   totalBenchMs: number;
   totalGoals: number;
+  totalAssists: number;
+  totalPoints: number;
   avgFieldMsPerGame: number;
+}
+
+export interface SeasonOverview {
+  gamesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  totalAssists: number;
+}
+
+export function computeSeasonOverview(history: CompletedGame[]): SeasonOverview {
+  let wins = 0;
+  let losses = 0;
+  let draws = 0;
+  let goalsFor = 0;
+  let goalsAgainst = 0;
+  let totalAssists = 0;
+
+  for (const g of history) {
+    goalsFor += g.scoreUs;
+    goalsAgainst += g.scoreThem;
+    if (g.scoreUs > g.scoreThem) wins += 1;
+    else if (g.scoreUs < g.scoreThem) losses += 1;
+    else draws += 1;
+
+    totalAssists += g.playerSummaries.reduce((sum, ps) => sum + (ps.assists ?? 0), 0);
+  }
+
+  return {
+    gamesPlayed: history.length,
+    wins,
+    losses,
+    draws,
+    goalsFor,
+    goalsAgainst,
+    totalAssists,
+  };
 }
 
 export function computeSeasonTotals(
@@ -851,6 +989,8 @@ export function computeSeasonTotals(
       totalGkMs: 0,
       totalBenchMs: 0,
       totalGoals: 0,
+      totalAssists: 0,
+      totalPoints: 0,
       avgFieldMsPerGame: 0,
     };
   }
@@ -869,6 +1009,8 @@ export function computeSeasonTotals(
           totalGkMs: 0,
           totalBenchMs: 0,
           totalGoals: 0,
+          totalAssists: 0,
+          totalPoints: 0,
           avgFieldMsPerGame: 0,
         };
       }
@@ -877,13 +1019,15 @@ export function computeSeasonTotals(
       entry.totalFieldMs += ps.fieldMs;
       entry.totalGkMs += ps.gkMs;
       entry.totalBenchMs += ps.benchMs;
-      entry.totalGoals += ps.goals;
+      entry.totalGoals += ps.goals ?? 0;
+      entry.totalAssists += ps.assists ?? 0;
     }
   }
 
   return Object.values(statsMap)
     .map((s) => ({
       ...s,
+      totalPoints: s.totalGoals + s.totalAssists,
       avgFieldMsPerGame: s.gamesAttended > 0 ? s.totalFieldMs / s.gamesAttended : 0,
     }))
     .toSorted((a, b) => a.avgFieldMsPerGame - b.avgFieldMsPerGame);
@@ -932,17 +1076,21 @@ export function formatGameSummaryText(game: CompletedGame, teamName: string): st
     `${teamName} vs ${game.opponent} (${dateStr})`,
     `Final Score: ${game.scoreUs} - ${game.scoreThem} | Game Time: ${formatMmSs(game.totalGameMs)}`,
     '',
-    'Playing Time Breakdown:',
+    'Playing Time & Stats Breakdown:',
   ];
 
   for (const ps of game.playerSummaries) {
     const totalPlay = ps.fieldMs + ps.gkMs;
     const pct = game.totalGameMs > 0 ? Math.round((totalPlay / game.totalGameMs) * 100) : 0;
     const gkTag = ps.gkMs > 0 ? ` (GK ${formatMmSs(ps.gkMs)})` : '';
-    const goalTag = ps.goals > 0 ? ` • ${ps.goals}G` : '';
+    const assists = ps.assists ?? 0;
+    const statParts: string[] = [];
+    if (ps.goals > 0) statParts.push(`${ps.goals}G`);
+    if (assists > 0) statParts.push(`${assists}A`);
+    const statTag = statParts.length > 0 ? ` • ${statParts.join(' ')}` : '';
     const num = ps.number ? `#${ps.number} ` : '';
     lines.push(
-      `• ${num}${ps.name}: ${formatMmSs(ps.fieldMs)} field${gkTag} | ${formatMmSs(ps.benchMs)} bench (${pct}%)${goalTag}`,
+      `• ${num}${ps.name}: ${formatMmSs(ps.fieldMs)} field${gkTag} | ${formatMmSs(ps.benchMs)} bench (${pct}%)${statTag}`,
     );
   }
 

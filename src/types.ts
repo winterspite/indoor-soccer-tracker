@@ -52,10 +52,19 @@ export interface GoalEvent {
   timestamp: number;
 }
 
+export interface AssistEvent {
+  id: string;
+  playerId: string;
+  half: 1 | 2;
+  gameMs: number;
+  timestamp: number;
+}
+
 export interface UndoSnapshot {
   label: string;
   players: Record<string, PlayerGameState>;
   goals: GoalEvent[];
+  assists?: AssistEvent[];
   scoreUs: number;
   scoreThem: number;
   createdAt: number;
@@ -76,6 +85,7 @@ export interface ActiveGame {
   scoreUs: number;
   scoreThem: number;
   goals: GoalEvent[];
+  assists?: AssistEvent[];
   players: Record<string, PlayerGameState>;
   presentPlayerIds: string[];
   stagedSwaps: StagedSwap[];
@@ -95,6 +105,7 @@ export interface CompletedPlayerSummary {
   benchMs: number;
   penaltyMs: number;
   goals: number;
+  assists?: number;
   attended: boolean;
 }
 
@@ -107,6 +118,7 @@ export interface CompletedGame {
   scoreThem: number;
   totalGameMs: number;
   goals: GoalEvent[];
+  assists?: AssistEvent[];
   playerSummaries: CompletedPlayerSummary[];
   updatedAt: number;
 }

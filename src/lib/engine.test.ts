@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   applyUndo,
   BLUE_CARD_MS,
+  computeSeasonOverview,
+  computeSeasonTotals,
   createActiveGame,
   enterHalftime,
   executeBatchSubs,
@@ -9,11 +11,15 @@ import {
   finalizeGame,
   formatGameSummaryText,
   getLivePlayerStats,
+  getPlayerMatchStats,
   getPositionBalance,
   getRemainingHalfMs,
   movePlayerStatus,
   nudgeRemainingClock,
+  recordAssist,
   recordGoal,
+  removeLastPlayerAssist,
+  removeLastPlayerGoal,
   setExactRemainingSeconds,
   sortBenchPlayers,
   sortOnFieldPlayers,
@@ -267,5 +273,98 @@ describe('SubLine game engine', () => {
     game = executeBatchSubs(game, ['p5'], [], ROSTER_MAP, t1 + 2_000);
     expect(game.players.p5.status).toBe('bench');
     expect(game.lastUndo?.label).toBe('Pulled Caleb to bench');
+  });
+
+  it('tracks player goals and assists with Undo, decrement adjustments, and Season Stats aggregation', () => {
+    const t0 = 1_000_000;
+    let game = createActiveGame({
+      config: CONFIG,
+      presentPlayerIds: ROSTER.map((p) => p.id),
+      starterFieldIds: ['p2', 'p3', 'p4', 'p5', 'p6'],
+      starterGkId: 'p1',
+      allPlayers: ROSTER,
+      now: t0,
+    });
+
+    game = toggleGameClock(game, t0);
+    // Score + assist
+    game = recordGoal(game, 'us', 'p5', ROSTER_MAP, t0 + 60_000);
+    game = recordAssist(game, 'p3', ROSTER_MAP, t0 + 61_000);
+    game = recordGoal(game, 'us', 'p5', ROSTER_MAP, t0 + 120_000);
+    game = recordAssist(game, 'p1', ROSTER_MAP, t0 + 121_000); // GK assist
+
+    expect(game.scoreUs).toBe(2);
+    let stats = getPlayerMatchStats(game);
+    expect(stats.goalsByPlayer.p5).toBe(2);
+    expect(stats.assistsByPlayer.p3).toBe(1);
+    expect(stats.assistsByPlayer.p1).toBe(1);
+
+    // Undo reverses the most recent assist
+    game = applyUndo(game, t0 + 122_000);
+    stats = getPlayerMatchStats(game);
+    expect(stats.assistsByPlayer.p1).toBeUndefined();
+    expect(stats.assistsByPlayer.p3).toBe(1);
+    expect(game.scoreUs).toBe(2);
+
+    // Manual removal adjusts goal + score cleanly, and no-ops when 0
+    game = removeLastPlayerGoal(game, 'p5', ROSTER_MAP, t0 + 130_000);
+    expect(game.scoreUs).toBe(1);
+    expect(getPlayerMatchStats(game).goalsByPlayer.p5).toBe(1);
+    expect(removeLastPlayerGoal(game, 'p2', ROSTER_MAP, t0 + 131_000)).toBe(game);
+
+    // Re-add p5 goal and remove p3 assist then undo removal
+    game = recordGoal(game, 'us', 'p5', ROSTER_MAP, t0 + 140_000);
+    game = removeLastPlayerAssist(game, 'p3', ROSTER_MAP, t0 + 141_000);
+    expect(getPlayerMatchStats(game).assistsByPlayer.p3).toBeUndefined();
+    game = applyUndo(game, t0 + 142_000);
+    expect(getPlayerMatchStats(game).assistsByPlayer.p3).toBe(1);
+
+    // Opponent goal
+    game = recordGoal(game, 'them', undefined, ROSTER_MAP, t0 + 150_000);
+
+    const game1 = finalizeGame(game, ROSTER_MAP, t0 + 600_000);
+    const p5Summary = game1.playerSummaries.find((s) => s.playerId === 'p5')!;
+    const p3Summary = game1.playerSummaries.find((s) => s.playerId === 'p3')!;
+    expect(p5Summary.goals).toBe(2);
+    expect(p5Summary.assists).toBe(0);
+    expect(p3Summary.assists).toBe(1);
+
+    const summaryText = formatGameSummaryText(game1, 'Demo Squad');
+    expect(summaryText).toContain('2G');
+    expect(summaryText).toContain('1A');
+
+    // Backwards-compatible legacy completed game (no assists field on summaries)
+    const legacyGame = {
+      ...game1,
+      id: 'legacy_game',
+      scoreUs: 1,
+      scoreThem: 1,
+      assists: undefined,
+      playerSummaries: game1.playerSummaries.map(({ assists: _ignored, ...rest }) => ({
+        ...rest,
+        goals: rest.playerId === 'p3' ? 1 : 0,
+      })),
+    };
+
+    const overview = computeSeasonOverview([game1, legacyGame]);
+    expect(overview).toEqual({
+      gamesPlayed: 2,
+      wins: 1,
+      losses: 0,
+      draws: 1,
+      goalsFor: 3,
+      goalsAgainst: 2,
+      totalAssists: 1,
+    });
+
+    const season = computeSeasonTotals(ROSTER, [game1, legacyGame]);
+    const p5Season = season.find((s) => s.playerId === 'p5')!;
+    const p3Season = season.find((s) => s.playerId === 'p3')!;
+    expect(p5Season.totalGoals).toBe(2);
+    expect(p5Season.totalAssists).toBe(0);
+    expect(p5Season.totalPoints).toBe(2);
+    expect(p3Season.totalGoals).toBe(1);
+    expect(p3Season.totalAssists).toBe(1);
+    expect(p3Season.totalPoints).toBe(2);
   });
 });
