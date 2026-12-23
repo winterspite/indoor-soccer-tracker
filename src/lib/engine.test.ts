@@ -28,6 +28,7 @@ import {
   swapGoalkeeper,
   toggleGameClock,
 } from './engine';
+import { createDemoState } from './storage';
 import type { GameConfig, Player } from '../types';
 
 const ROSTER: Player[] = [
@@ -366,5 +367,39 @@ describe('SubLine game engine', () => {
     expect(p3Season.totalGoals).toBe(1);
     expect(p3Season.totalAssists).toBe(1);
     expect(p3Season.totalPoints).toBe(2);
+  });
+
+  it('pre-seeds Demo Mode with realistic completed games linked to the demo roster', () => {
+    const demo = createDemoState();
+    const rosterIds = new Set(demo.roster.map((p) => p.id));
+
+    expect(demo.history).toHaveLength(3);
+    for (const g of demo.history) {
+      for (const ps of g.playerSummaries) {
+        expect(rosterIds.has(ps.playerId)).toBe(true);
+        expect(ps.fieldMs + ps.gkMs + ps.benchMs).toBe(g.totalGameMs);
+      }
+    }
+
+    const overview = computeSeasonOverview(demo.history);
+    expect(overview).toEqual({
+      gamesPlayed: 3,
+      wins: 2,
+      losses: 0,
+      draws: 1,
+      goalsFor: 12,
+      goalsAgainst: 6,
+      totalAssists: 10,
+    });
+
+    const season = computeSeasonTotals(demo.roster, demo.history);
+    const riley = season.find((s) => s.name === 'Riley')!;
+    const taylor = season.find((s) => s.name === 'Taylor')!;
+    expect(riley.totalGoals).toBe(4);
+    expect(riley.totalAssists).toBe(1);
+    expect(riley.totalPoints).toBe(5);
+    expect(taylor.totalGoals).toBe(1);
+    expect(taylor.totalAssists).toBe(3);
+    expect(taylor.totalPoints).toBe(4);
   });
 });

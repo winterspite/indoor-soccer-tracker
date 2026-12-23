@@ -1,8 +1,17 @@
-import type { AppState, Player, PositionTag, TeamSettings } from '../types';
+import type {
+  AppState,
+  AssistEvent,
+  CompletedGame,
+  CompletedPlayerSummary,
+  GoalEvent,
+  Player,
+  PositionTag,
+  TeamSettings,
+} from '../types';
 import { makeId } from './engine';
 
 const STORAGE_KEY_PREFIX = 'subline_team_state_v2_';
-const DEMO_STORAGE_KEY = 'subline_demo_state_v2';
+const DEMO_STORAGE_KEY = 'subline_demo_state_v3';
 const ACTIVE_SESSION_KEY = 'subline_active_mode_v2';
 
 export interface ActiveSessionMeta {
@@ -57,6 +66,177 @@ export function createSampleRoster(): Player[] {
     id: makeId('plr'),
     active: true,
   }));
+}
+
+interface DemoGameSeed {
+  daysAgo: number;
+  opponent: string;
+  scoreThem: number;
+  absentNames: string[];
+  gkMinutes: Record<string, number>;
+  fieldMinutes: Record<string, number>;
+  goals: Record<string, number>;
+  assists: Record<string, number>;
+}
+
+const DEMO_GAME_SEEDS: DemoGameSeed[] = [
+  {
+    daysAgo: 2,
+    opponent: 'Metro Strikers',
+    scoreThem: 2,
+    absentNames: ['Skyler'],
+    gkMinutes: { Alex: 20, Casey: 20 },
+    fieldMinutes: {
+      Alex: 10,
+      Casey: 10,
+      Jordan: 21,
+      Sam: 20,
+      Taylor: 21,
+      Morgan: 20,
+      Riley: 20,
+      Avery: 20,
+      Quinn: 19,
+      Jamie: 19,
+      Drew: 20,
+    },
+    goals: { Riley: 2, Taylor: 1, Avery: 1 },
+    assists: { Morgan: 2, Casey: 1, Alex: 1 },
+  },
+  {
+    daysAgo: 9,
+    opponent: 'River City FC',
+    scoreThem: 3,
+    absentNames: ['Drew'],
+    gkMinutes: { Alex: 20, Quinn: 20 },
+    fieldMinutes: {
+      Alex: 10,
+      Quinn: 10,
+      Jordan: 20,
+      Sam: 20,
+      Taylor: 20,
+      Casey: 21,
+      Morgan: 20,
+      Riley: 20,
+      Avery: 20,
+      Jamie: 20,
+      Skyler: 19,
+    },
+    goals: { Avery: 1, Morgan: 1, Skyler: 1 },
+    assists: { Riley: 1, Taylor: 1 },
+  },
+  {
+    daysAgo: 16,
+    opponent: 'Northside United',
+    scoreThem: 1,
+    absentNames: [],
+    gkMinutes: { Alex: 20, Casey: 20 },
+    fieldMinutes: {
+      Alex: 8,
+      Casey: 8,
+      Jordan: 19,
+      Sam: 19,
+      Taylor: 18,
+      Morgan: 19,
+      Riley: 19,
+      Avery: 18,
+      Quinn: 18,
+      Jamie: 18,
+      Drew: 18,
+      Skyler: 18,
+    },
+    goals: { Riley: 2, Casey: 1, Sam: 1, Quinn: 1 },
+    assists: { Taylor: 2, Avery: 1, Jordan: 1 },
+  },
+];
+
+export function createSampleDemoHistory(roster: Player[], now = Date.now()): CompletedGame[] {
+  const totalGameMs = 40 * 60 * 1000;
+  const minMs = 60 * 1000;
+
+  return DEMO_GAME_SEEDS.map((seed, idx) => {
+    const gameTime = now - seed.daysAgo * 24 * 60 * 60 * 1000;
+    const absent = new Set(seed.absentNames);
+    const goalEvents: GoalEvent[] = [];
+    const assistEvents: AssistEvent[] = [];
+    const summaries: CompletedPlayerSummary[] = [];
+    let scoreUs = 0;
+
+    for (const p of roster) {
+      if (absent.has(p.name)) continue;
+      const gkMs = (seed.gkMinutes[p.name] ?? 0) * minMs;
+      const fieldMs = (seed.fieldMinutes[p.name] ?? 18) * minMs;
+      const benchMs = Math.max(0, totalGameMs - fieldMs - gkMs);
+      const goals = seed.goals[p.name] ?? 0;
+      const assists = seed.assists[p.name] ?? 0;
+      scoreUs += goals;
+
+      for (let g = 0; g < goals; g++) {
+        goalEvents.push({
+          id: `demo_g_${idx}_${p.number}_${g}`,
+          team: 'us',
+          scorerId: p.id,
+          half: g % 2 === 0 ? 1 : 2,
+          gameMs: (8 + g * 12) * minMs,
+          timestamp: gameTime,
+        });
+      }
+      for (let a = 0; a < assists; a++) {
+        assistEvents.push({
+          id: `demo_a_${idx}_${p.number}_${a}`,
+          playerId: p.id,
+          half: a % 2 === 0 ? 1 : 2,
+          gameMs: (8 + a * 12) * minMs,
+          timestamp: gameTime,
+        });
+      }
+
+      summaries.push({
+        playerId: p.id,
+        name: p.name,
+        number: p.number,
+        position: p.position,
+        fieldMs,
+        gkMs,
+        benchMs,
+        penaltyMs: 0,
+        goals,
+        assists,
+        attended: true,
+      });
+    }
+
+    for (let o = 0; o < seed.scoreThem; o++) {
+      goalEvents.push({
+        id: `demo_opp_${idx}_${o}`,
+        team: 'them',
+        half: o % 2 === 0 ? 1 : 2,
+        gameMs: (11 + o * 10) * minMs,
+        timestamp: gameTime,
+      });
+    }
+
+    summaries.sort((a, b) => b.fieldMs + b.gkMs - (a.fieldMs + a.gkMs));
+
+    return {
+      id: `demo_game_${idx + 1}`,
+      dateIso: new Date(gameTime).toISOString(),
+      opponent: seed.opponent,
+      config: {
+        opponent: seed.opponent,
+        totalOnField: 6,
+        halfLengthMin: 20,
+        shiftAlertMin: 4,
+        countGkAsPlayTime: false,
+      },
+      scoreUs,
+      scoreThem: seed.scoreThem,
+      totalGameMs,
+      goals: goalEvents,
+      assists: assistEvents,
+      playerSummaries: summaries,
+      updatedAt: gameTime,
+    };
+  });
 }
 
 /**
@@ -126,6 +306,8 @@ export function formatRosterToBulkText(roster: Player[]): string {
 }
 
 export function createDemoState(): AppState {
+  const now = Date.now();
+  const roster = createSampleRoster();
   return {
     version: 1,
     settings: createDefaultSettings({
@@ -135,10 +317,10 @@ export function createDemoState(): AppState {
       teamCode: 'DEMO',
       syncEnabled: false,
     }),
-    roster: createSampleRoster(),
+    roster,
     activeGame: null,
-    history: [],
-    updatedAt: Date.now(),
+    history: createSampleDemoHistory(roster, now),
+    updatedAt: now,
   };
 }
 
