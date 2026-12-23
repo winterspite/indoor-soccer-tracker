@@ -28,7 +28,8 @@ import {
   swapGoalkeeper,
   toggleGameClock,
 } from './engine';
-import { createDemoState } from './storage';
+import { createDemoState, createInitialState, parseBulkRosterText } from './storage';
+import { mergeStates } from './sync';
 import type { GameConfig, Player } from '../types';
 
 const ROSTER: Player[] = [
@@ -401,5 +402,45 @@ describe('SubLine game engine', () => {
     expect(taylor.totalGoals).toBe(1);
     expect(taylor.totalAssists).toBe(3);
     expect(taylor.totalPoints).toBe(4);
+  });
+
+  it('preserves remote custom team roster and name over uninitialized local defaults and Demo Mode', () => {
+    const parsedRoster = parseBulkRosterText('Alex\nJordan\nSam\n7. Taylor MID\n- 11 Riley FWD GK');
+    expect(parsedRoster).toHaveLength(5);
+    expect(parsedRoster[0]).toMatchObject({ name: 'Alex', number: '', position: 'FLEX', canPlayGk: false });
+    expect(parsedRoster[3]).toMatchObject({ name: 'Taylor', number: '7', position: 'MID', canPlayGk: false });
+    expect(parsedRoster[4]).toMatchObject({ name: 'Riley', number: '11', position: 'FWD', canPlayGk: true });
+
+    const remoteTeam = {
+      ...createInitialState('CUSTOM14'),
+      settings: {
+        ...createInitialState('CUSTOM14').settings,
+        teamName: 'Custom Club U14',
+        teamCode: 'CUSTOM14',
+      },
+      roster: parsedRoster,
+      updatedAt: 1_700_000_000_000,
+    };
+
+    // Uninitialized local placeholder for the same team must never overwrite remote
+    const freshLocalPlaceholder = createInitialState('CUSTOM14');
+    expect(freshLocalPlaceholder.updatedAt).toBe(0);
+    const mergedFromPlaceholder = mergeStates(freshLocalPlaceholder, remoteTeam);
+    expect(mergedFromPlaceholder.settings.teamName).toBe('Custom Club U14');
+    expect(mergedFromPlaceholder.roster.map((p) => p.name)).toEqual([
+      'Alex',
+      'Jordan',
+      'Sam',
+      'Taylor',
+      'Riley',
+    ]);
+
+    // Newer Demo Mode state (different teamCode) must never bleed into a custom team
+    const newerDemo = { ...createDemoState(), updatedAt: remoteTeam.updatedAt + 60_000 };
+    const mergedFromDemo = mergeStates(newerDemo, remoteTeam);
+    expect(mergedFromDemo.settings.teamCode).toBe('CUSTOM14');
+    expect(mergedFromDemo.settings.teamName).toBe('Custom Club U14');
+    expect(mergedFromDemo.roster).toHaveLength(5);
+    expect(mergedFromDemo.history).toHaveLength(0);
   });
 });

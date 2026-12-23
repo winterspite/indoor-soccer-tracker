@@ -88,6 +88,20 @@ export function clearTeamToken(teamCode: string): void {
 
 /** Merge local and remote states safely without losing completed games. */
 export function mergeStates(local: AppState, remote: AppState): AppState {
+  const localCode = normalizeTeamCode(local.settings?.teamCode ?? '');
+  const remoteCode = normalizeTeamCode(remote.settings?.teamCode ?? '');
+
+  // Never merge an uninitialized placeholder or a different team's state (e.g. DEMO) over remote
+  if (local.updatedAt <= 0 || (localCode && remoteCode && localCode !== remoteCode)) {
+    return {
+      ...remote,
+      version: 1,
+      history: [...remote.history].toSorted(
+        (a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime(),
+      ),
+    };
+  }
+
   const historyMap = new Map<string, CompletedGame>();
   for (const g of remote.history) historyMap.set(g.id, g);
   for (const g of local.history) {
@@ -113,7 +127,11 @@ export function mergeStates(local: AppState, remote: AppState): AppState {
   return {
     version: 1,
     settings: useRemotePrimary ? remote.settings : local.settings,
-    roster: useRemotePrimary && remote.roster.length > 0 ? remote.roster : local.roster,
+    roster: useRemotePrimary
+      ? remote.roster
+      : local.roster.length > 0
+        ? local.roster
+        : remote.roster,
     activeGame,
     history: mergedHistory,
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),

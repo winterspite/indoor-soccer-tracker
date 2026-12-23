@@ -243,6 +243,7 @@ export function createSampleDemoHistory(roster: Player[], now = Date.now()): Com
  * Parse lines like:
  *   "1 Alex DEF GK"
  *   "#7 Taylor MID"
+ *   "12. Riley - FWD"
  *   "Riley, 11, FWD"
  *   "Maya"
  */
@@ -254,10 +255,11 @@ export function parseBulkRosterText(raw: string): Player[] {
 
   const players: Player[] = [];
   for (const line of lines) {
-    const tokens = line
+    const cleaned = line
+      .replace(/^[-•*]+\s*/, '')
       .replace(/,/g, ' ')
-      .split(/\s+/)
-      .filter(Boolean);
+      .replace(/\s+[-–—]\s+/g, ' ');
+    const tokens = cleaned.split(/\s+/).filter(Boolean);
     if (tokens.length === 0) continue;
 
     let number = '';
@@ -271,8 +273,8 @@ export function parseBulkRosterText(raw: string): Player[] {
         canPlayGk = true;
       } else if (upper === 'DEF' || upper === 'MID' || upper === 'FWD' || upper === 'FLEX') {
         position = upper as PositionTag;
-      } else if (!number && /^#?\d{1,3}$/.test(tok)) {
-        number = tok.replace('#', '');
+      } else if (!number && /^#?\d{1,3}[.)]?$/.test(tok)) {
+        number = tok.replace(/[#.)]/g, '');
       } else {
         nameParts.push(tok);
       }
@@ -331,7 +333,8 @@ export function createInitialState(teamCode?: string): AppState {
     roster: [],
     activeGame: null,
     history: [],
-    updatedAt: Date.now(),
+    // Uninitialized placeholder must never outrank a real synced team state in D1
+    updatedAt: 0,
   };
 }
 
@@ -352,7 +355,7 @@ function hydrateState(raw: string | null, fallback: AppState): AppState {
       roster: Array.isArray(parsed.roster) ? parsed.roster : fallback.roster,
       activeGame: parsed.activeGame ?? null,
       history: Array.isArray(parsed.history) ? parsed.history : [],
-      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : fallback.updatedAt,
     };
   } catch {
     return fallback;
@@ -400,13 +403,20 @@ export function resetDemoState(): AppState {
   return fresh;
 }
 
-export function loadTeamLocalState(teamCode: string): AppState {
+export function loadTeamLocalStateIfExists(teamCode: string): AppState | null {
   try {
-    const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${teamCode.toUpperCase()}`);
-    return hydrateState(raw, createInitialState(teamCode.toUpperCase()));
+    const code = teamCode.toUpperCase();
+    const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${code}`);
+    if (!raw) return null;
+    return hydrateState(raw, createInitialState(code));
   } catch {
-    return createInitialState(teamCode.toUpperCase());
+    return null;
   }
+}
+
+export function loadTeamLocalState(teamCode: string): AppState {
+  const code = teamCode.toUpperCase();
+  return loadTeamLocalStateIfExists(code) ?? createInitialState(code);
 }
 
 export function saveTeamLocalState(teamCode: string, state: AppState): void {

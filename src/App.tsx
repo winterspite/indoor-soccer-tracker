@@ -6,6 +6,7 @@ import {
   loadActiveSessionMeta,
   loadDemoState,
   loadTeamLocalState,
+  loadTeamLocalStateIfExists,
   resetDemoState,
   saveActiveSessionMeta,
   saveDemoState,
@@ -162,11 +163,14 @@ export default function App() {
   const pushTimerRef = useRef<number | null>(null);
   const stateRef = useRef(state);
   const modeRef = useRef(mode);
+  const activeTeamCodeRef = useRef(activeTeamCode);
+  const skipNextPullRef = useRef(false);
 
   // Persist locally based on active mode (demo and each real team are strictly isolated)
   useEffect(() => {
     stateRef.current = state;
     modeRef.current = mode;
+    activeTeamCodeRef.current = activeTeamCode;
     if (mode === 'demo') {
       saveDemoState(state);
     } else if (mode === 'team' && activeTeamCode) {
@@ -234,8 +238,12 @@ export default function App() {
 
     setSyncState({ status: 'syncing', message: 'Syncing from Cloudflare D1...' });
     const res = await pullTeamState(code);
+    if (modeRef.current !== 'team' || normalizeTeamCode(activeTeamCodeRef.current) !== code) {
+      return;
+    }
     if (res.found && res.remoteState) {
       const merged = mergeStates(stateRef.current, res.remoteState);
+      stateRef.current = merged;
       setState(merged);
       setSyncState({
         status: 'synced',
@@ -258,9 +266,13 @@ export default function App() {
     }
   }, []);
 
-  // Sync automatically when entering an authenticated team
+  // Sync automatically when entering an authenticated team (unless we just loaded fresh remoteState)
   useEffect(() => {
     if (mode === 'team' && activeTeamCode) {
+      if (skipNextPullRef.current) {
+        skipNextPullRef.current = false;
+        return;
+      }
       void handlePullCloud(activeTeamCode);
     }
   }, [mode, activeTeamCode, handlePullCloud]);
@@ -322,11 +334,16 @@ export default function App() {
   };
 
   const handleOpenUnlockedTeam = (teamCode: string, remoteState: AppState) => {
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
     const code = normalizeTeamCode(teamCode);
-    const localExisting = loadTeamLocalState(code);
-    const merged = mergeStates(localExisting, remoteState);
+    const localExisting = loadTeamLocalStateIfExists(code);
+    const merged = localExisting ? mergeStates(localExisting, remoteState) : remoteState;
     saveTeamLocalState(code, merged);
     saveActiveSessionMeta({ mode: 'team', teamCode: code });
+    stateRef.current = merged;
+    modeRef.current = 'team';
+    activeTeamCodeRef.current = code;
+    skipNextPullRef.current = true;
     setActiveTeamCode(code);
     setState(merged);
     setMode('team');
