@@ -773,20 +773,14 @@ button:disabled {
 /* Pinned GK Slot */
 .gk-bar {
   margin: 10px 12px 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: var(--radius-md);
   background: linear-gradient(180deg, rgba(14, 165, 233, 0.14) 0%, rgba(14, 165, 233, 0.06) 100%);
   border: 1px solid rgba(14, 165, 233, 0.32);
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.gk-bar-main {
-  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Live Roster Sections */
@@ -831,9 +825,9 @@ button:disabled {
 .player-card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 60px;
-  padding: 8px 10px;
+  gap: 8px;
+  min-height: 58px;
+  padding: 7px 6px 7px 9px;
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -842,16 +836,8 @@ button:disabled {
 }
 
 .player-card.on-field {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 7px;
+  gap: 6px;
   border-left: 3px solid var(--emerald);
-}
-
-.player-card-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .player-card.on-field.shift-warn {
@@ -1003,7 +989,7 @@ button:disabled {
 }
 
 .card-menu-btn {
-  width: 34px;
+  width: 26px;
   height: 40px;
   border-radius: 8px;
   display: grid;
@@ -1357,34 +1343,35 @@ button:disabled {
   padding-inline: 5px;
 }
 
-/* Inline +1 Goal / +1 Assist Sideline Strip */
-.player-stat-bar {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border-subtle);
+/* Compact Inline +G / +A Stack */
+.stat-pill-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .stat-pill-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
+  gap: 4px;
+  min-width: 44px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-base);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
+  line-height: 1;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .stat-pill-btn:focus-visible {
   outline: 2px solid var(--emerald);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 .stat-pill-btn.goal:hover,
@@ -1405,11 +1392,11 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 19px;
-  height: 19px;
-  padding: 0 5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   background: rgba(255, 255, 255, 0.12);
   color: var(--text-primary);
